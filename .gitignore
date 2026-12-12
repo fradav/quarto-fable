@@ -1,0 +1,8 @@
+/.quarto/
+.ipynb_checkpoints/
+/example.html
+*_files/
+*_fable/
+/extensions.lock
+bin/
+obj/

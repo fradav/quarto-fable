@@ -1,0 +1,136 @@
+---
+title: "Fable Engine Demo"
+format:
+  html:
+    toc: true
+---
+
+This document compiles F# cells to browser JavaScript with the **fable**
+engine (Quarto extension `_extensions/fable`). At render time the cells are
+assembled into a Fable project and compiled to ES modules — the code then
+runs *in your browser*, and cells share state across the document, exactly
+like the Observable engine. Try disabling JavaScript: the outputs vanish,
+because they are computed client-side.
+
+```{fable}
+let squares n =
+  [ 1 .. n ] |> List.map (fun x -> x * x)
+
+display (squares 10)
+```
+
+State is shared across cells: this one uses `squares` defined above and
+binds values the later cells can see.
+
+```{fable}
+open System
+
+let year = DateTime.Now.Year
+let sum = squares 10 |> List.sum
+
+display $"sum of the first 10 squares, computed in {year}, is {sum}"
+```
+
+Records and unions serialize as JSON in the output view:
+
+```{fable}
+type Person = { Name: string; Age: int }
+
+let people =
+  [ { Name = "Marie"; Age = 26 }
+    { Name = "Ada"; Age = 36 } ]
+
+display people
+```
+
+Since cells are real browser JavaScript, they can build live widgets —
+this slider recomputes in F# on every move, no server involved:
+
+```{fable, echo=false}
+open Browser.Dom
+open Fable.Core.JsInterop
+
+let box = document.createElement("div")
+let input = document.createElement("input")
+input?setAttribute("type", "range")
+input?setAttribute("min", "1")
+input?setAttribute("max", "24")
+input?setAttribute("value", "12")
+let label = document.createElement("pre")
+let redraw () =
+  let n = int input?value
+  label?textContent <- squares n |> List.map string |> String.concat ", "
+input?addEventListener("input", fun _ -> redraw ())
+box?appendChild(input) |> ignore
+box?appendChild(label) |> ignore
+let holder = document.getElementById("quarto-fable-Cell004")
+holder?appendChild(box) |> ignore
+redraw ()
+```
+
+Cells can also pull JavaScript libraries from a CDN with a dynamic
+`import()`, then draw into the page — here Chart.js renders an
+interactive bar chart:
+
+```{fable, echo=false}
+open Fable.Core
+open Fable.Core.JsInterop
+
+[<Emit("new $0($1, $2)")>]
+let newChart (_ctor: obj, _canvas: obj, _cfg: obj): obj =
+  failwith "JS only"
+
+let chart: JS.Promise<obj> =
+  importDynamic "https://esm.sh/chart.js@4/auto"
+
+chart?``then`` (fun (m: obj) ->
+  let canvas = Browser.Dom.document.createElement("canvas")
+  Browser.Dom.document?getElementById("quarto-fable-Cell005")?appendChild(canvas)
+  let data : obj = createObj [
+    "labels" ==> [| for n in 1 .. 10 -> $"n{n}" |]
+    "datasets" ==> [| createObj [
+        "label" ==> "squares"
+        "data" ==> (squares 10 |> List.toArray) ] |] ]
+  let cfg : obj = createObj [
+    "type" ==> "bar"
+    "data" ==> data
+    "options" ==> createObj [ "animation" ==> false ]
+  ]
+  let ChartCtor: obj = m?``default``
+  newChart (ChartCtor, canvas, cfg) |> ignore
+) |> ignore
+```
+
+Existing Fable libraries import straight from NuGet with a REPL-style
+`#r "nuget: …"` line: the engine collects these from every cell and adds
+them to the compiled project, so any Fable package on NuGet works. This
+package wraps `date-fns`, so its format string uses date-fns tokens
+(`yyyy`, not .NET's `YYYY`; weekday is `EEEE`); the engine resolves the npm dependency in
+the browser through a generated import map to a CDN:
+
+```{fable}
+#r "nuget: Fable.DateFunctions"
+open System
+open Fable.DateFunctions
+
+let d = DateTime(2026, 12, 12)
+display (d.Format("EEEE, dd MMMM yyyy"))
+```
+
+A package used across a whole document can be pinned permanently in the
+extension's `QuartoCells.fsproj` (under `assets/` in this repo's
+`_extensions/quarto-fable/`) instead — `Fable.Browser.Dom`
+is referenced that way and powers the slider above. The two styles can be
+mixed freely.
+
+An error is contained in its own cell and reported on the page:
+
+```{fable}
+failwith "this cell explodes on purpose"
+```
+
+The document keeps going afterwards:
+
+```{fable}
+display "the document survived"
+```
